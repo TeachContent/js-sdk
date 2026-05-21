@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Edviron collect.js — local test</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        font-family: system-ui, -apple-system, sans-serif;
+        max-width: 520px;
+        margin: 0 auto;
+        padding: 20px;
+        line-height: 1.5;
+      }
+      h1 { font-size: 1.25rem; }
+      label { display: block; font-weight: 600; margin-top: 16px; }
+      input, select {
+        width: 100%;
+        padding: 10px;
+        margin-top: 6px;
+        font-size: 16px;
+      }
+      button {
+        width: 100%;
+        margin-top: 12px;
+        padding: 14px;
+        font-size: 16px;
+        font-weight: 600;
+        border: none;
+        border-radius: 10px;
+        cursor: pointer;
+      }
+      .primary { background: #2563eb; color: #fff; }
+      .secondary { background: #e5e7eb; color: #111; }
+      .log {
+        margin-top: 20px;
+        padding: 12px;
+        background: #f3f4f6;
+        border-radius: 8px;
+        font-size: 13px;
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
+      .hint { color: #555; font-size: 14px; }
+      section { margin-top: 28px; padding-top: 20px; border-top: 1px solid #ddd; }
+    </style>
+  </head>
+  <body>
+    <h1>Edviron SDK test</h1>
+    <p class="hint">
+      Open this page on your phone over LAN (see README in test folder). Use
+      <strong>development</strong> mode and a real dev collect request ID for
+      end-to-end payment.
+    </p>
+
+    <label for="mode">Environment</label>
+    <select id="mode">
+      <option value="development" selected>development (dev.pg)</option>
+      <option value="production">production (pg)</option>
+    </select>
+
+    <label for="collectId">Collect request ID</label>
+    <input
+      id="collectId"
+      type="text"
+      placeholder="paste collect_request_id from your API"
+    />
+
+    <button class="primary" id="btnCollect">Open payment iframe (real flow)</button>
+
+    <section>
+      <h2 style="font-size: 1rem; margin: 0">Quick iOS / deep-link test (no API)</h2>
+      <p class="hint">
+        Loads a fake payment iframe that sends the same postMessage your PG page
+        should send. On iPhone you should see “Open payment app” at the bottom;
+        on Android the UPI app may open immediately.
+      </p>
+      <button class="secondary" id="btnMock">Open mock payment + intent deep link</button>
+      <button class="secondary" id="btnMockUpi">Mock with upi:// only (any UPI app)</button>
+      <button class="secondary" id="btnMockPaytm">Mock Paytm (paytmmp://)</button>
+    </section>
+
+    <div class="log" id="log">Ready.</div>
+
+    <script src="../lib/collect.js"></script>
+    <script>
+      const logEl = document.getElementById("log");
+      function log(msg) {
+        logEl.textContent = new Date().toLocaleTimeString() + " — " + msg;
+        console.log(msg);
+      }
+
+      function getEdviron() {
+        const mode = document.getElementById("mode").value;
+        return new Edviron(mode);
+      }
+
+      document.getElementById("btnCollect").addEventListener("click", () => {
+        const id = document.getElementById("collectId").value.trim();
+        if (!id) {
+          log("Enter a collect_request_id first.");
+          return;
+        }
+        log("Opening collect iframe…");
+        getEdviron().collect({
+          collect_request_id: id,
+          onSuccess: (rid) => log("SUCCESS: " + rid),
+          onError: () => log("ERROR / cancelled"),
+        });
+      });
+
+      /** Mock flow: iframe URL is same-origin mock page */
+      function openMockDeepLink(deepLink) {
+        const overlay = document.createElement("div");
+        overlay.id = "edviron-overlay";
+        overlay.style.cssText =
+          "position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;justify-content:center;align-items:center;z-index:999999;";
+
+        const iframe = document.createElement("iframe");
+        iframe.src = "./mock-payment.html?deepLink=" + encodeURIComponent(deepLink);
+        iframe.style.cssText =
+          "border:none;border-radius:12px;width:420px;max-width:100%;height:70%;background:#fff;";
+
+        const edviron = getEdviron();
+        const handler = (event) => {
+          // Must match this page host (127.0.0.1, localhost, or LAN IP like 10.x.x.x)
+          if (event.origin !== window.location.origin) {
+            return;
+          }
+          const data = event.data || {};
+          const content = String(data.content || "");
+
+          if (data.deepLink) {
+            log("postMessage deepLink: " + data.deepLink.slice(0, 80) + "…");
+            edviron._handleDeepLink(data.deepLink, overlay);
+            return;
+          }
+          if (content.includes("payment-success")) {
+            overlay.remove();
+            window.removeEventListener("message", handler);
+            edviron._removeDeepLinkPrompt();
+            log("Mock SUCCESS");
+            return;
+          }
+          if (content.includes("payment-failure")) {
+            overlay.remove();
+            window.removeEventListener("message", handler);
+            edviron._removeDeepLinkPrompt();
+            log("Mock FAILURE");
+          }
+        };
+
+        iframe.onload = () => window.addEventListener("message", handler);
+
+        overlay.appendChild(iframe);
+        document.body.appendChild(overlay);
+        // Only close on backdrop tap — not when tapping inside the iframe
+        overlay.addEventListener("click", (e) => {
+          if (e.target !== overlay) return;
+          overlay.remove();
+          window.removeEventListener("message", handler);
+          edviron._removeDeepLinkPrompt();
+          log("Mock overlay closed.");
+        });
+        log("Mock iframe open — tap Pay in iframe, then use bottom bar on iOS.");
+      }
+
+      document.getElementById("btnMock").addEventListener("click", () => {
+        const intent =
+          "intent://pay?pa=test@upi&pn=Test&am=1.00&cu=INR#Intent;scheme=upi;package=com.phonepe.app;end";
+        openMockDeepLink(intent);
+      });
+
+      document.getElementById("btnMockUpi").addEventListener("click", () => {
+        openMockDeepLink("upi://pay?pa=test@upi&pn=Test&am=1.00&cu=INR");
+      });
+
+      document.getElementById("btnMockPaytm").addEventListener("click", () => {
+        openMockDeepLink(
+          "paytmmp://upi/pay?pa=test@paytm&pn=Test&am=1.00&cu=INR"
+        );
+      });
+    </script>
+  </body>
+</html>

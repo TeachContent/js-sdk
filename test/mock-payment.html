@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mock PG (iframe)</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        padding: 24px;
+        text-align: center;
+      }
+      button {
+        display: block;
+        width: 100%;
+        margin: 12px 0;
+        padding: 16px;
+        font-size: 16px;
+        font-weight: 600;
+        border: none;
+        border-radius: 10px;
+        background: #2563eb;
+        color: #fff;
+        cursor: pointer;
+      }
+      .secondary { background: #e5e7eb; color: #111; }
+      p { color: #555; font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <h2>Mock payment page</h2>
+    <p>Simulates selecting Intent / UPI on your real PG.</p>
+    <button id="pay">Pay with Intent (postMessage to parent)</button>
+    <button class="secondary" id="payPaytm" style="background:#00b9f1">Open Paytm (paytmmp://)</button>
+    <button class="secondary" id="success">Simulate payment-success</button>
+    <button class="secondary" id="fail">Simulate payment-failure</button>
+    <script>
+      const params = new URLSearchParams(location.search);
+      const deepLink =
+        params.get("deepLink") ||
+        "intent://pay?pa=test@upi&pn=Test&am=1.00&cu=INR#Intent;scheme=upi;package=com.phonepe.app;end";
+
+      const status = document.createElement("p");
+      status.style.cssText = "color:#166534;font-weight:600;margin-top:8px;";
+      document.body.appendChild(status);
+
+      function sendDeepLink(link) {
+        window.parent.postMessage(
+          { content: location.href, deepLink: link },
+          window.location.origin
+        );
+        status.textContent = "Sent to parent — tap “Open payment app” on iOS.";
+      }
+
+      document.getElementById("pay").addEventListener("click", () => {
+        sendDeepLink(deepLink);
+      });
+
+      document.getElementById("payPaytm").addEventListener("click", () => {
+        sendDeepLink(
+          "paytmmp://upi/pay?pa=test@paytm&pn=Test&am=1.00&cu=INR"
+        );
+      });
+
+      document.getElementById("success").addEventListener("click", () => {
+        window.parent.postMessage(
+          { content: "https://pg.edviron.in/payment-success" },
+          "*"
+        );
+      });
+
+      document.getElementById("fail").addEventListener("click", () => {
+        window.parent.postMessage(
+          { content: "https://pg.edviron.in/payment-failure" },
+          "*"
+        );
+      });
+    </script>
+  </body>
+</html>
